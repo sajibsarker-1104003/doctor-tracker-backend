@@ -10,6 +10,13 @@ datasource db {
 enum Role {
   ADMIN
   USER
+  DOCTOR
+}
+
+enum AppointmentStatus {
+  BOOKED
+  COMPLETED
+  CANCELLED
 }
 
 enum Gender {
@@ -25,9 +32,24 @@ model User {
   passwordHash     String
   role             Role     @default(USER)
   refreshTokenHash String?
+  isActive         Boolean  @default(true)
+
+  // when role=DOCTOR, link to the clinical Doctor record
+  doctorId         String?  @db.ObjectId
+  doctor           Doctor?  @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+
+  // login lockout
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+
+  // forgot / reset password (sha256 of the emailed token)
+  passwordResetHash    String?
+  passwordResetExpires DateTime?
+
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
+  @@index([doctorId])
   @@map("users")
 }
 
@@ -39,6 +61,9 @@ model Doctor {
   phone          String
   email          String    @unique
   patients       Patient[]
+  appointments   Appointment[]
+  availability   DoctorAvailability[]
+  users          User[]
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -63,6 +88,8 @@ model Patient {
   notes     String?
   doctorId  String   @db.ObjectId
   doctor    Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  appointments  Appointment[]
+  prescriptions Prescription[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -74,4 +101,80 @@ model Patient {
   // search (prefix match)
   @@index([name])
   @@map("patients")
+}
+
+
+model DoctorAvailability {
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  doctorId  String @db.ObjectId
+  doctor    Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  // 0 = Sunday ... 6 = Saturday
+  dayOfWeek Int
+  // "HH:mm" (24h)
+  startTime String
+  endTime   String
+
+  @@index([doctorId, dayOfWeek])
+  @@map("doctor_availability")
+}
+
+model Appointment {
+  id        String            @id @default(auto()) @map("_id") @db.ObjectId
+  doctorId  String            @db.ObjectId
+  doctor    Doctor            @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patientId String            @db.ObjectId
+  patient   Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  startsAt  DateTime
+  endsAt    DateTime
+  status    AppointmentStatus @default(BOOKED)
+  reason    String?
+  notes     String?
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([doctorId, startsAt])
+  @@index([patientId, startsAt(sort: Desc)])
+  @@index([startsAt])
+  @@index([status, startsAt])
+  @@map("appointments")
+}
+
+type PrescriptionItem {
+  medicine     String
+  dose         String
+  frequency    String
+  durationDays Int
+  instructions String?
+}
+
+model Prescription {
+  id        String             @id @default(auto()) @map("_id") @db.ObjectId
+  patientId String             @db.ObjectId
+  patient   Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  doctorId  String             @db.ObjectId
+  diagnosis String?
+  notes     String?
+  items     PrescriptionItem[]
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  @@index([patientId, createdAt(sort: Desc)])
+  @@map("prescriptions")
+}
+
+model AuditLog {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String?  @db.ObjectId
+  userEmail  String?
+  method     String
+  path       String
+  resource   String
+  resourceId String?
+  statusCode Int
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([resource, createdAt(sort: Desc)])
+  @@map("audit_logs")
 }

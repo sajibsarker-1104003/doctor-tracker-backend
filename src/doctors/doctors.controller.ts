@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Patch } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Query, Patch } from '@nestjs/common';
 import {
   ApiBearerAuth, ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiOperation, ApiTags,
 } from '@nestjs/swagger';
@@ -7,11 +7,13 @@ import { ApiCommonErrors } from '../common/decorators/api-common-errors.decorato
 import { ApiPaginatedResponse } from '../common/decorators/api-paginated-response.decorator.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { ParseObjectIdPipe } from '../common/pipes/parse-object-id.pipe.js';
+import { BulkDeleteDto } from '../common/dto/bulk-delete.dto.js';
 import { CreatePatientDto } from '../patients/dto/create-patient.dto.js';
 import { PatientResponseDto } from '../patients/dto/patient-response.dto.js';
 import { DoctorsService } from './doctors.service.js';
 import { CreateDoctorDto } from './dto/create-doctor.dto.js';
 import { DoctorResponseDto } from './dto/doctor-response.dto.js';
+import { ImportDoctorsDto } from './dto/import-doctors.dto.js';
 import { QueryDoctorPatientsDto } from './dto/query-doctor-patients.dto.js';
 import { QueryDoctorsDto } from './dto/query-doctors.dto.js';
 
@@ -35,6 +37,29 @@ export class DoctorsController {
   @ApiPaginatedResponse(DoctorResponseDto)
   findAll(@Query() query: QueryDoctorsDto) {
     return this.doctors.findAll(query);
+  }
+
+  @Get('export')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="doctors.csv"')
+  @ApiOperation({ summary: 'Download doctors as CSV (same filters as the list)' })
+  exportCsv(@Query() query: QueryDoctorsDto) {
+    return this.doctors.exportCsv(query);
+  }
+
+  @Post('import')
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'Bulk create doctors from parsed CSV rows, max 500 (ADMIN)' })
+  importRows(@Body() dto: ImportDoctorsDto) {
+    return this.doctors.importRows(dto);
+  }
+
+  @Post('bulk-delete')
+  @Roles(Role.ADMIN)
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Delete several doctors and their patients, max 100 (ADMIN)' })
+  bulkDelete(@Body() dto: BulkDeleteDto) {
+    return this.doctors.bulkRemove(dto.ids);
   }
 
   @Get('filter-options')

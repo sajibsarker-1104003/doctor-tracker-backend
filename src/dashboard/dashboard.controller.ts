@@ -52,4 +52,22 @@ export class DashboardController {
   specializations(@Query() { limit }: LimitQueryDto) {
     return this.dashboard.specializations(limit);
   }
+
+  @Get('genders')
+  @ApiOperation({ summary: 'Patients by gender' })
+  genders() {
+    return this.dashboard.genders();
+  }
+
+  @Get('age-groups')
+  @ApiOperation({ summary: 'Patients by age group' })
+  ageGroups() {
+    return this.dashboard.ageGroups();
+  }
+
+  @Get('appointments')
+  @ApiOperation({ summary: 'Appointments today, upcoming 7 days and counts by status' })
+  appointments() {
+    return this.dashboard.appointmentStats();
+  }
 }

@@ -46,8 +46,8 @@ async function bootstrap() {
     .map((o) => o.trim().replace(/\/$/, ''))
     .filter(Boolean);
 
-  // always allow local development
-  allowedOrigins.push('http://localhost:3000', 'http://127.0.0.1:3000','https://doctor-tracker-client.onrender.com');
+  // local development origins are always allowed; production origins come from CLIENT_URL
+  allowedOrigins.push('http://localhost:3000', 'http://127.0.0.1:3000');
 
   app.enableCors({
     origin: (origin, callback) => {

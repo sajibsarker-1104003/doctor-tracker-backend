@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Prisma } from '@prisma/client';
+import { AppointmentStatus, type Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TimelineQueryDto } from './dto/dashboard-query.dto.js';
 
@@ -140,7 +140,74 @@ export class DashboardService {
     return rows.map((r) => ({ specialization: r.specialization, count: r._count._all }));
   }
 
+  async genders() {
+    const rows = await this.prisma.patient.groupBy({ by: ['gender'], _count: { _all: true } });
+    return rows.map((r) => ({ gender: r.gender, count: r._count._all }));
+  }
+
+  /** Fixed age buckets, counted in parallel (no full collection scan in JS). */
+  async ageGroups() {
+    const buckets = [
+      { label: '0-12', min: 0, max: 12 },
+      { label: '13-19', min: 13, max: 19 },
+      { label: '20-39', min: 20, max: 39 },
+      { label: '40-59', min: 40, max: 59 },
+      { label: '60+', min: 60, max: 200 },
+    ];
+    const counts = await Promise.all(
+      buckets.map((b) => this.prisma.patient.count({ where: { age: { gte: b.min, lte: b.max } } })),
+    );
+    return buckets.map((b, i) => ({ ageGroup: b.label, count: counts[i] }));
+  }
+
+  async appointmentStats() {
+    const now = new Date();
+    const in7 = new Date(now.getTime() + 7 * DAY_MS);
+    const startOfToday = parseKey(this.todayKey());
+    // the day key is in the dashboard timezone, so shift back by that zone's offset
+    const offsetMs = this.offsetMs(startOfToday);
+    const dayStart = new Date(startOfToday.getTime() - offsetMs);
+    const dayEnd = new Date(dayStart.getTime() + DAY_MS);
+
+    const [byStatus, today, upcoming] = await Promise.all([
+      this.prisma.appointment.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.appointment.count({
+        where: { status: AppointmentStatus.BOOKED, startsAt: { gte: dayStart, lt: dayEnd } },
+      }),
+      this.prisma.appointment.count({
+        where: { status: AppointmentStatus.BOOKED, startsAt: { gte: now, lt: in7 } },
+      }),
+    ]);
+
+    const counts = Object.fromEntries(byStatus.map((r) => [r.status, r._count._all]));
+    return {
+      today,
+      upcoming7Days: upcoming,
+      byStatus: (Object.values(AppointmentStatus) as string[]).map((status) => ({
+        status,
+        count: counts[status] ?? 0,
+      })),
+    };
+  }
+
   // ---------- helpers ----------
+
+  /** Offset (ms) of the dashboard timezone from UTC at the given instant. */
+  private offsetMs(at: Date) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: this.tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(at);
+    const g = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    const asUtc = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second'));
+    return asUtc - Math.floor(at.getTime() / 1000) * 1000;
+  }
 
   /**
    * Mongo $group diye din onujayi count ($match createdAt index use kore).

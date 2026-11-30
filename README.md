@@ -106,7 +106,7 @@ yarn start:dev           # http://localhost:8080/api/v1
 | --- | --- | --- |
 | `NODE_ENV` | `development` | Runtime mode |
 | `PORT` | `8080` | API port |
-| `CLIENT_URL` | `http://localhost:3000` | Allowed CORS origin (the Next.js app) |
+| `CLIENT_URL` | `http://localhost:3000` | Allowed CORS origins, comma-separated. **Set this to your deployed client URL**; only localhost is built in |
 | `DATABASE_URL` | `mongodb+srv://<user>:<password>@<cluster>/doctor_tracker?retryWrites=true&w=majority` | Atlas connection string, database `doctor_tracker` |
 | `JWT_ACCESS_SECRET` | 96-character random hex | Signs access tokens |
 | `JWT_ACCESS_EXPIRES_IN` | `15m` | Access token lifetime |
@@ -117,7 +117,7 @@ yarn start:dev           # http://localhost:8080/api/v1
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / `Admin@12345` | Seeded admin account |
 | `SEED_USER_EMAIL` / `SEED_USER_PASSWORD` | `user@example.com` / `User@12345` | Seeded read-only user |
 | `SWAGGER_ENABLED` | `true` | Serves `/api/docs`; set `false` to hide in production |
-| `DASHBOARD_TIMEZONE` | `Asia/Dhaka` | Timezone for date buckets in dashboard charts |
+| `DASHBOARD_TIMEZONE` | `Asia/Dhaka` | Timezone for date buckets in dashboard charts and for doctor working hours |
 
 Generate each JWT secret with:
 
@@ -251,6 +251,43 @@ List endpoints return:
   "meta": { "page": 1, "limit": 10, "total": 0, "totalPages": 0 }
 }
 ```
+
+## Additional Features
+
+### Auth additions
+| Method | Path | Notes |
+| --- | --- | --- |
+| POST | `/auth/change-password` | Logged-in user; ends all sessions |
+| POST | `/auth/forgot-password` | Public, 5/min. Always answers 200. The reset link is **written to the server log** (see `MailService`), swap in a real mailer to deliver it |
+| POST | `/auth/reset-password` | Public. Token is valid for 30 minutes and single use |
+
+Login lockout: 5 wrong passwords lock the account for 15 minutes (ADMIN can unlock). Disabled users are rejected on every request, and roles are read from the database, so role changes apply immediately.
+
+### New resources
+| Resource | Endpoints |
+| --- | --- |
+| Users (ADMIN) | `GET/POST /users`, `PATCH/DELETE /users/:id`, `POST /users/:id/reset-password`, `POST /users/:id/unlock` |
+| Appointments | `GET /appointments`, `GET /appointments/:id`; ADMIN: `POST`, `PATCH`, `DELETE`. 409 on a clashing slot, 400 outside the doctor's working hours |
+| Availability | `GET/PUT /doctors/:id/availability` (weekly slots, empty = no restriction) |
+| Prescriptions | `GET/POST /patients/:id/prescriptions`, `GET/DELETE /prescriptions/:id` |
+| Transfer | `POST /patients/:id/transfer` `{ doctorId }` |
+| Export | `GET /doctors/export`, `GET /patients/export` (CSV, same filters as the list) |
+| Import | `POST /doctors/import`, `POST /patients/import` (JSON rows, max 500) |
+| Bulk delete | `POST /doctors/bulk-delete`, `POST /patients/bulk-delete` `{ ids }` (max 100) |
+| Audit log (ADMIN) | `GET /audit-logs` — every POST/PATCH/PUT/DELETE with user, path, status. Bodies are never stored |
+| Dashboard | `GET /dashboard/genders`, `/age-groups`, `/appointments` |
+| Health | `GET /health` (public, no rate limit) |
+
+Transactions (`PUT /doctors/:id/availability`) need a MongoDB replica set. Atlas has one by default; a local `mongod` must be started with `--replSet`.
+
+### Schema change
+Run `yarn db:generate && yarn db:push` after pulling this version, then `yarn db:seed` for sample appointments.
+
+### Tests
+`yarn test` runs unit tests (CSV escaping, working-hours maths, login lockout). `yarn test:e2e` needs a database.
+
+### Docker
+`docker build -t doctor-tracker-api .` then run with the variables from `.env.example`.
 
 ## Error Handling and Validation
 
